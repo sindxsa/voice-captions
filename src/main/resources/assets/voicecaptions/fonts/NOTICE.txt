@@ -1,0 +1,6 @@
+Inter is provided under the SIL Open Font License 1.1. See INTER-OFL.txt.
+https://github.com/rsms/inter
+
+Material Symbols Rounded is provided under the Apache License 2.0. The font
+bundled here is a subset for the VoiceCaptions interface. See MATERIAL-SYMBOLS-APACHE.txt.
+https://github.com/google/material-design-icons

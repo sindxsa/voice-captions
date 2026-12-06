@@ -1,0 +1,142 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+
+import java.util.zip.ZipFile
+
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.17.21'
+    id 'org.jetbrains.kotlin.jvm' version '2.3.20'
+}
+
+group = 'su.voicecaptions'
+version = '1.0.0+26.2'
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.fabricmc.net/' }
+    exclusiveContent {
+        forRepository {
+            maven { url = 'https://api.modrinth.com/maven' }
+        }
+        filter { includeModule 'maven.modrinth', '9eGKb6K1' }
+    }
+    ivy {
+        url = 'https://github.com/k2-fsa/sherpa-onnx/releases/download'
+        patternLayout { artifact 'v[revision]/[artifact]-[revision].[ext]' }
+        metadataSources { artifact() }
+        content { includeGroup 'com.k2-fsa.sherpa-onnx' }
+
+    }
+}
+
+def upstreamVersion = '2.6.22+26.2'
+def localUpstreamJar = providers.gradleProperty('voicechatJar').map { path ->
+    def jarFile = file(path)
+    if (!jarFile.isFile()) {
+        throw new GradleException("Simple Voice Chat JAR not found: ${jarFile}")
+    }
+    jarFile
+}
+def upstreamVoicechat = configurations.create('upstreamVoicechat') {
+    canBeConsumed = false
+}
+configurations.implementation.extendsFrom(upstreamVoicechat)
+def upstreamJar = providers.provider { upstreamVoicechat.singleFile }
+
+loom {
+    accessWidenerPath = file('src/main/resources/voicecaptions.classtweaker')
+}
+
+java { toolchain.languageVersion = JavaLanguageVersion.of(25) }
+kotlin {
+    jvmToolchain(25)
+    compilerOptions { apiVersion = KotlinVersion.KOTLIN_2_2 }
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:26.2'
+    implementation 'net.fabricmc:fabric-loader:0.19.3'
+    implementation 'net.fabricmc.fabric-api:fabric-api:0.157.0+26.2'
+    runtimeOnly 'net.fabricmc:fabric-language-kotlin:1.13.6+kotlin.2.2.20'
+    if (localUpstreamJar.isPresent()) {
+        add(upstreamVoicechat.name, files(localUpstreamJar))
+    } else {
+        // Modrinth version id Simple Voice Chat Fabric 2.6.22+26.2.
+        add(upstreamVoicechat.name, 'maven.modrinth:9eGKb6K1:DKSq5wO6') { transitive = false }
+    }
+
+    def sherpa = 'com.k2-fsa.sherpa-onnx'
+    implementation "${sherpa}:sherpa-onnx-jvm:2.0.3"
+    include "${sherpa}:sherpa-onnx-jvm:2.0.3"
+    ['win-x64', 'win-arm64', 'linux-x64', 'linux-aarch64', 'osx-x64', 'osx-aarch64'].each {
+        def nativeLibrary = "${sherpa}:sherpa-onnx-native-lib-${it}:2.0.3"
+        runtimeOnly nativeLibrary
+        include nativeLibrary
+    }
+}
+
+tasks.named('processResources') {
+    inputs.property('version', project.version)
+    filesMatching('fabric.mod.json') { expand(version: project.version) }
+}
+
+tasks.named('jar') {
+    destinationDirectory = layout.buildDirectory.dir('intermediates/patch')
+}
+
+def patch = tasks.named('jar', Jar).flatMap { it.archiveFile }
+def metadata = tasks.register('forkMetadata') {
+    inputs.files(upstreamJar, patch)
+    def output = layout.buildDirectory.file('generated/fork/fabric.mod.json')
+    outputs.file(output)
+    doLast {
+        def readMetadata = { File jarFile ->
+            if (!jarFile.isFile()) {
+                throw new GradleException("Supply Simple Voice Chat Fabric ${upstreamVersion} with -PvoicechatJar=<path>.")
+            }
+            new ZipFile(jarFile).withCloseable { zip ->
+                zip.getInputStream(zip.getEntry('fabric.mod.json')).withCloseable { input ->
+                    new JsonSlurper().parse(input)
+                }
+            }
+        }
+        def original = readMetadata(upstreamJar.get())
+        def captions = readMetadata(patch.get().asFile)
+        if (original.id != 'voicechat' || original.version != upstreamVersion) {
+            throw new GradleException("Expected Simple Voice Chat Fabric ${upstreamVersion}.")
+        }
+        def fork = original + [
+            name: captions.name,
+            description: captions.description,
+            environment: captions.environment,
+            provides: (original.provides ?: []) + captions.id,
+            custom: (original.custom ?: [:]) + [voicecaptions: [version: captions.version]],
+            accessWidener: captions.accessWidener,
+            entrypoints: original.entrypoints + [
+                client: original.entrypoints.client + captions.entrypoints.client,
+                voicechat: captions.entrypoints.voicechat
+            ],
+            mixins: original.mixins + captions.mixins,
+            depends: original.depends + captions.depends.findAll { key, value -> key != 'voicechat' },
+            jars: (original.jars ?: []) + (captions.jars ?: [])
+        ]
+        output.get().asFile.text = JsonOutput.prettyPrint(JsonOutput.toJson(fork))
+    }
+}
+
+tasks.register('forkJar', Jar) {
+    dependsOn(metadata)
+    archiveBaseName = 'VoiceCaptions'
+    destinationDirectory = layout.buildDirectory.dir('libs')
+    from({ zipTree(upstreamJar.get()) }) {
+        exclude 'fabric.mod.json', 'META-INF/MANIFEST.MF', 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA'
+    }
+    from({ zipTree(patch.get()) }) { exclude 'fabric.mod.json', 'META-INF/MANIFEST.MF' }
+    from(metadata)
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+tasks.named('assemble') { dependsOn('forkJar') }

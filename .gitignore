@@ -1,0 +1,8 @@
+/.gradle/
+/.idea/
+/.kotlin/
+/build/
+/run/
+*.iml
+*.jar
+!/gradle/wrapper/gradle-wrapper.jar

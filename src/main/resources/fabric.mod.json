@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "voicecaptions",
+  "version": "${version}",
+  "name": "VoiceCaptions",
+  "description": "Simple Voice Chat with speech captions and a redesigned interface.",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "su.voicecaptions.VoiceCaptionsEntrypoint"
+    ],
+    "voicechat": [
+      "su.voicecaptions.audio.CaptionPlugin"
+    ]
+  },
+  "mixins": [
+    "voicecaptions.mixins.json"
+  ],
+  "accessWidener": "voicecaptions.classtweaker",
+  "depends": {
+    "java": ">=25",
+    "minecraft": "26.2",
+    "fabricloader": ">=0.19.3",
+    "fabric-api": ">=0.157.0",
+    "fabric-language-kotlin": ">=1.13.6",
+    "voicechat": "2.6.22+26.2"
+  }
+}

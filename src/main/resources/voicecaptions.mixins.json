@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "su.voicecaptions.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "VoiceScreenMixin",
+    "VoiceSettingsAccessor",
+    "VoiceGroupAccessor",
+    "VoicePasswordAccessor",
+    "VoiceDeviceAccessor",
+    "VoiceModMenuMixin"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}
